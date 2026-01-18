@@ -1,0 +1,262 @@
+# Custom Extensions for Meta Ads MCP
+
+This document describes custom API tools added to meta-ads-mcp from agents-monorepo.
+
+## Overview
+
+| Module | Tools | Description |
+|--------|-------|-------------|
+| status_control | 6 | Pause/resume campaigns, adsets, ads |
+| audiences | 2 | Lookalike audiences management |
+| batch | 1 | Batch API requests (up to 50 per call) |
+| capi | 1 | Conversions API (CAPI) events |
+| carousel | 4 | Carousel creative creation |
+| video_upload | 2 | Video upload with chunked support |
+| **Total** | **16** | |
+
+---
+
+## Status Control (`status_control.py`)
+
+Manage the status of advertising objects.
+
+### Tools
+
+#### `pause_campaign(campaign_id)`
+Pause a campaign by setting its status to PAUSED.
+
+#### `resume_campaign(campaign_id)`
+Resume a paused campaign by setting its status to ACTIVE.
+
+#### `pause_adset(adset_id)`
+Pause an ad set by setting its status to PAUSED.
+
+#### `resume_adset(adset_id)`
+Resume a paused ad set by setting its status to ACTIVE.
+
+#### `pause_ad(ad_id)`
+Pause an ad by setting its status to PAUSED.
+
+#### `resume_ad(ad_id)`
+Resume a paused ad by setting its status to ACTIVE.
+
+---
+
+## Audiences (`audiences.py`)
+
+Lookalike audience management.
+
+### Tools
+
+#### `create_lookalike_audience(account_id, seed_audience_id, country, ratio=0.03, name=None)`
+
+Create a Lookalike Audience based on a seed Custom Audience.
+
+**Parameters:**
+- `account_id` - Meta Ads account ID (format: act_XXXXXXXXX)
+- `seed_audience_id` - ID of the source Custom Audience
+- `country` - Country code (e.g., 'US', 'KZ', 'RU')
+- `ratio` - Size as percentage (0.01-0.10, default 0.03 = 3%)
+- `name` - Optional custom name
+
+**Example:**
+```python
+create_lookalike_audience(
+    account_id="act_123456789",
+    seed_audience_id="23842588888640185",
+    country="US",
+    ratio=0.03
+)
+```
+
+#### `get_custom_audiences(account_id, limit=25)`
+
+Get list of Custom Audiences for an ad account.
+
+---
+
+## Batch API (`batch.py`)
+
+Execute multiple Graph API requests in a single call.
+
+### Tools
+
+#### `batch_request(access_token, requests)`
+
+Execute up to 50 requests per call with automatic chunking and retry.
+
+**Parameters:**
+- `access_token` - Meta API access token
+- `requests` - List of request objects:
+  - `method` - HTTP method: "GET", "POST", "DELETE"
+  - `relative_url` - API endpoint path
+  - `body` - (optional) URL-encoded body for POST
+
+**Features:**
+- Auto-splits into chunks of 50
+- Exponential backoff retry (5 attempts)
+- 500ms delay between chunks
+
+**Example:**
+```python
+batch_request(
+    access_token="...",
+    requests=[
+        {"method": "GET", "relative_url": "act_123/campaigns?fields=id,name"},
+        {"method": "GET", "relative_url": "act_123/adsets?fields=id,name"},
+        {"method": "POST", "relative_url": "123456789", "body": "status=PAUSED"}
+    ]
+)
+```
+
+---
+
+## Conversions API (`capi.py`)
+
+Send conversion events to Meta Conversions API.
+
+### Tools
+
+#### `send_capi_event(pixel_id, event_name, ...)`
+
+Send a conversion event with automatic PII hashing.
+
+**Parameters:**
+- `pixel_id` - Facebook Pixel ID
+- `event_name` - Standard event: ViewContent, Purchase, CompleteRegistration, Lead, AddToCart, etc.
+- `phone` - User's phone (will be SHA256 hashed)
+- `email` - User's email (will be SHA256 hashed)
+- `client_ip_address` - User's IP (improves matching)
+- `client_user_agent` - User's browser agent
+- `fbc` - Facebook click ID cookie (_fbc)
+- `fbp` - Facebook browser ID cookie (_fbp)
+- `external_id` - Your internal user ID (will be hashed)
+- `event_source_url` - URL where event occurred
+- `action_source` - Event origin: website, app, email, phone_call, etc.
+- `custom_data` - Additional data: currency, value, content_ids
+- `event_id` - Unique ID for deduplication
+
+**Features:**
+- SHA256 hashing for phone/email
+- Phone normalization (handles 8XXXXXXXXXX -> 7XXXXXXXXXX)
+- Auto-generated event_id (UUID)
+- Retry with exponential backoff (3 attempts)
+
+**Example:**
+```python
+send_capi_event(
+    pixel_id="123456789",
+    event_name="Purchase",
+    phone="+1234567890",
+    email="user@example.com",
+    custom_data={"currency": "USD", "value": 99.99}
+)
+```
+
+---
+
+## Carousel Creatives (`carousel.py`)
+
+Create carousel ad creatives for different objectives.
+
+### Tools
+
+#### `create_whatsapp_carousel(account_id, cards, page_id, message, client_question, ...)`
+
+Create a WhatsApp Click-to-WhatsApp (CTWA) carousel.
+
+**Parameters:**
+- `cards` - List of cards: [{image_hash, text, link?}] (2-10 cards)
+- `page_id` - Facebook Page ID
+- `message` - Primary ad text
+- `client_question` - Pre-filled WhatsApp message
+- `instagram_id` - (optional) Instagram account ID
+- `whatsapp_phone` - (optional) WhatsApp number
+
+#### `create_instagram_carousel(account_id, cards, page_id, instagram_id, instagram_username, message, ...)`
+
+Create an Instagram carousel for engagement/traffic.
+
+#### `create_website_carousel(account_id, cards, page_id, message, site_url, ...)`
+
+Create a website traffic carousel.
+
+**Additional Parameters:**
+- `site_url` - Main website URL
+- `utm` - UTM parameters to append
+- `call_to_action` - CTA type: LEARN_MORE, SHOP_NOW, etc.
+
+#### `create_leadform_carousel(account_id, cards, page_id, message, lead_form_id, ...)`
+
+Create a lead generation carousel with instant form.
+
+**Additional Parameters:**
+- `lead_form_id` - ID of the lead generation form
+- `call_to_action` - CTA type: SIGN_UP, GET_QUOTE, etc.
+
+---
+
+## Video Upload (`video_upload.py`)
+
+Upload videos with automatic chunked upload for large files.
+
+### Tools
+
+#### `upload_video(account_id, file_path, title=None)`
+
+Upload a video to Meta Ads.
+
+**Parameters:**
+- `account_id` - Meta Ads account ID
+- `file_path` - Absolute path to video file
+- `title` - (optional) Video title
+
+**Features:**
+- < 50MB: Simple upload
+- >= 50MB: Chunked upload (START -> TRANSFER -> FINISH)
+- Supports up to 4GB files
+- Retry with exponential backoff (5 attempts per chunk)
+- 4MB chunk size
+
+**Supported formats:** MP4, MOV, AVI, MKV, WEBM (recommended: MP4 with H.264)
+
+**Example:**
+```python
+upload_video(
+    account_id="act_123456789",
+    file_path="/path/to/video.mp4",
+    title="My Product Ad"
+)
+```
+
+#### `get_video_status(video_id)`
+
+Check the processing status of an uploaded video.
+
+**Returns:**
+- `status.video_status` - "ready", "processing", or "error"
+- `status.processing_progress` - 0-100 percentage
+
+---
+
+## Installation
+
+These modules are automatically loaded when starting the MCP server.
+
+For stdio transport:
+```bash
+uv run meta-ads-mcp
+```
+
+For HTTP transport:
+```bash
+uv run meta-ads-mcp --transport streamable-http --port 8080
+```
+
+## Source
+
+Based on functionality from [agents-monorepo](https://github.com/your-org/agents-monorepo):
+- `services/agent-brain/src/clients/facebook.ts`
+- `services/agent-brain/src/clients/metaCapiClient.ts`
+- `services/creative-generation-service/src/metaApi/video.ts`
+- `services/creative-generation-service/src/metaApi/carouselCreative.ts`

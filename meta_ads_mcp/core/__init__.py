@@ -16,6 +16,14 @@ from . import reports  # Import module to register conditional tools
 from . import duplication  # Import module to register conditional duplication tools
 from .openai_deep_research import search, fetch  # OpenAI MCP Deep Research tools
 
+# Custom extensions from agents-monorepo
+from . import status_control  # pause/resume for campaigns, adsets, ads
+from . import audiences  # lookalike audiences
+from . import batch  # batch API requests
+from . import capi  # Conversions API (CAPI)
+from . import carousel  # carousel creatives
+from . import video_upload  # video upload with chunked support
+
 __all__ = [
     'mcp_server',
     'get_ad_accounts',
