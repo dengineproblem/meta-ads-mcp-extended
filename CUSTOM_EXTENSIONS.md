@@ -299,18 +299,28 @@ Skills находятся в: `agents-monorepo/.claude/skills/`
 
 Система тегов для группировки объявлений по креативам без базы данных.
 
-**Naming Convention:** `{creative_tag}_{variant}_{audience}`
+**Цель:** видеть статистику не по отдельному объявлению, а по креативу (видео).
+
+**Naming Convention:** `{creative_tag}_{описание}`
 
 ```
-kitchen_v1_30-45_msk
-kitchen_v2_lookalike
-bathroom_promo_retarget
+kitchen_30-45_msk
+kitchen_lookalike
+kitchen_retarget_7d
 ```
+
+- **creative_tag** = первая часть до `_` = идентификатор видео
+- Одно видео → много ads → группируем по тегу
 
 **Группировка:**
-- По креативу: `kitchen_*` — все ads с этим видео
-- По варианту: `kitchen_v1_*` — конкретная версия
-- A/B тест: `kitchen_v1` vs `kitchen_v2`
+```
+Креатив: kitchen
+├── kitchen_30-45_msk      $100, 20 leads
+├── kitchen_lookalike      $150, 35 leads
+└── kitchen_retarget       $80, 15 leads
+────────────────────────────────────────
+ИТОГО:                     $330, 70 leads, CPL $4.71
+```
 
 **Конфигурация:**
 - `config/naming_convention.md` — правила именования
