@@ -253,6 +253,50 @@ For HTTP transport:
 uv run meta-ads-mcp --transport streamable-http --port 8080
 ```
 
+## Claude Code Skills
+
+Skills для управления рекламой через Claude Code, использующие MCP tools выше.
+
+| Skill | Описание |
+|-------|----------|
+| `/ads-optimizer` | Оптимизация с 5-компонентным Health Score (-100..+100) |
+| `/ads-reporter` | Multi-period отчёты (today, yesterday, 3d, 7d, 30d) |
+| `/creative-analyzer` | Risk Score для креативов (0-100) |
+| `/campaign-manager` | Создание кампаний, adsets, ads |
+| `/targeting-expert` | Таргетинг и аудитории |
+
+### Health Score (5 компонентов)
+
+| Компонент | Вес | Описание |
+|-----------|-----|----------|
+| CPL Gap | ±45 | Отклонение от target CPL |
+| Trends | ±15 | Динамика 3d vs 7d, 7d vs 30d |
+| CTR Penalty | -8 | Штраф за CTR < 1% |
+| CPM Penalty | -12 | Штраф за CPM > median×1.3 |
+| Freq Penalty | -10 | Штраф за Frequency > 2 |
+| Today Adj | +0..+30 | Компенсация хорошего today |
+| Volume Factor | ×0.6..1.0 | Коэффициент доверия по impressions |
+
+**Классификация:**
+- `very_good` (≥+25): Scale +20..+30%
+- `good` (+5..+24): Hold или +10%
+- `neutral` (-5..+4): Мониторинг
+- `slightly_bad` (-25..-6): Reduce -20..-50%
+- `bad` (≤-25): Pause или -50%
+
+### Risk Score для креативов (0-100)
+
+| Risk | Уровень | Действие |
+|------|---------|----------|
+| 0-25 | Low | Приоритет для масштабирования |
+| 26-50 | Medium | Использовать с мониторингом |
+| 51-75 | High | Требует оптимизации |
+| 76-100 | Critical | Рекомендуется пауза |
+
+Skills находятся в: `agents-monorepo/.claude/skills/`
+
+---
+
 ## Source
 
 Based on functionality from [agents-monorepo](https://github.com/your-org/agents-monorepo):
