@@ -343,7 +343,7 @@ def main():
         from . import accounts, campaigns, adsets, ads, insights, authentication
         from . import ads_library, budget_schedules, reports, openai_deep_research
         # Custom extensions from agents-monorepo
-        from . import status_control, audiences, batch, capi, carousel, video_upload
+        from . import status_control, audiences, batch, capi, carousel, video_upload, creative_generation
         
         # ✅ NEW: Setup HTTP authentication middleware
         logger.info("Setting up HTTP authentication middleware")

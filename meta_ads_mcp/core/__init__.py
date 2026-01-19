@@ -23,6 +23,7 @@ from . import batch  # batch API requests
 from . import capi  # Conversions API (CAPI)
 from . import carousel  # carousel creatives
 from . import video_upload  # video upload with chunked support
+from . import creative_generation  # Gemini image generation
 
 __all__ = [
     'mcp_server',

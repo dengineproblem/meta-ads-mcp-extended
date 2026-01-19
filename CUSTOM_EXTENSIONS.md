@@ -12,7 +12,8 @@ This document describes custom API tools added to meta-ads-mcp from agents-monor
 | capi | 1 | Conversions API (CAPI) events |
 | carousel | 4 | Carousel creative creation |
 | video_upload | 2 | Video upload with chunked support |
-| **Total** | **16** | |
+| creative_generation | 2 | Gemini image generation (4:5, 9:16) |
+| **Total** | **18** | |
 
 ---
 
@@ -239,6 +240,75 @@ Check the processing status of an uploaded video.
 
 ---
 
+## Creative Generation (`creative_generation.py`)
+
+Generate advertising images via Gemini 2.0 Flash Experimental.
+
+**Requirements:**
+- `GEMINI_API_KEY` environment variable
+- `pip install google-generativeai`
+
+### Tools
+
+#### `generate_creative_image(prompt, offer, bullets, profits, cta, reference_image_path, output_dir)`
+
+Generate a 4:5 Instagram creative image with text overlay.
+
+**Parameters:**
+- `prompt` - Style prompt (colors, mood, objects, background)
+- `offer` - Main headline (6-12 words)
+- `bullets` - 3 bullet points separated by `\n`
+- `profits` - Benefit/bonus text
+- `cta` - Call-to-action text (default: "Узнать больше")
+- `reference_image_path` - (optional) Path to reference image for style
+- `output_dir` - (optional) Output directory (default: current working directory)
+
+**Returns:**
+```json
+{
+  "success": true,
+  "file_path": "/path/to/creative_20240115_143022.png",
+  "format": "4:5 (1080x1350)"
+}
+```
+
+**Example:**
+```python
+generate_creative_image(
+    prompt="Современный минималистичный дизайн, синий градиент",
+    offer="Похудей на 10 кг за месяц",
+    bullets="• Без диет\n• Без тренировок\n• Результат за 30 дней",
+    profits="Первая консультация бесплатно",
+    cta="Записаться"
+)
+```
+
+#### `expand_to_stories(image_path, output_path)`
+
+Expand a 4:5 image to 9:16 Stories format via seamless outpainting.
+
+The original image content stays in the center while the background is extended upward and downward seamlessly.
+
+**Parameters:**
+- `image_path` - Path to the 4:5 source image
+- `output_path` - (optional) Path for output (default: `{original}_stories.png`)
+
+**Returns:**
+```json
+{
+  "success": true,
+  "file_path": "/path/to/creative_20240115_143022_stories.png",
+  "format": "9:16 (1080x1920)"
+}
+```
+
+**Example:**
+```python
+expand_to_stories(image_path="/path/to/creative_20240115_143022.png")
+```
+
+---
+
 ## Installation
 
 These modules are automatically loaded when starting the MCP server.
@@ -264,6 +334,7 @@ Skills для управления рекламой через Claude Code, ис
 | `/ads-reporter` | Multi-period отчёты (today, yesterday, 3d, 7d, 30d) |
 | `/creative-analyzer` | Risk Score для креативов (0-100) |
 | `/creative-copywriter` | Генерация текстов: storytelling, офферы, посты |
+| `/creative-image-generator` | Генерация изображений через Gemini (4:5, 9:16) |
 | `/campaign-manager` | Создание кампаний, adsets, ads |
 | `/targeting-expert` | Таргетинг и аудитории |
 
