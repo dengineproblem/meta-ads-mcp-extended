@@ -295,6 +295,27 @@ Skills для управления рекламой через Claude Code, ис
 
 Skills находятся в: `agents-monorepo/.claude/skills/`
 
+### Creative Tags (Аналитика по креативам)
+
+Система тегов для группировки объявлений по креативам без базы данных.
+
+**Naming Convention:** `{creative_tag}_{variant}_{audience}`
+
+```
+kitchen_v1_30-45_msk
+kitchen_v2_lookalike
+bathroom_promo_retarget
+```
+
+**Группировка:**
+- По креативу: `kitchen_*` — все ads с этим видео
+- По варианту: `kitchen_v1_*` — конкретная версия
+- A/B тест: `kitchen_v1` vs `kitchen_v2`
+
+**Конфигурация:**
+- `config/naming_convention.md` — правила именования
+- `config/creatives.md` — реестр креативов (тег → файл/описание)
+
 ### История действий (Action History)
 
 Skills читают и записывают историю действий для умных решений:
