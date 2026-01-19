@@ -259,9 +259,11 @@ Skills для управления рекламой через Claude Code, ис
 
 | Skill | Описание |
 |-------|----------|
+| `/ads-agent` | Точка входа — управление Facebook рекламой |
 | `/ads-optimizer` | Оптимизация с 5-компонентным Health Score (-100..+100) |
 | `/ads-reporter` | Multi-period отчёты (today, yesterday, 3d, 7d, 30d) |
 | `/creative-analyzer` | Risk Score для креативов (0-100) |
+| `/creative-copywriter` | Генерация текстов: storytelling, офферы, посты |
 | `/campaign-manager` | Создание кампаний, adsets, ads |
 | `/targeting-expert` | Таргетинг и аудитории |
 
