@@ -337,6 +337,7 @@ Skills для управления рекламой через Claude Code, ис
 | `/creative-image-generator` | Генерация изображений через Gemini (4:5, 9:16) |
 | `/campaign-manager` | Создание кампаний, adsets, ads |
 | `/targeting-expert` | Таргетинг и аудитории |
+| `/account-onboarding` | Онбординг нового аккаунта (создаёт briefs, ad_accounts) |
 
 ### Health Score (5 компонентов)
 
