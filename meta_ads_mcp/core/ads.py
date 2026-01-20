@@ -760,11 +760,15 @@ async def create_ad_creative(
     dynamic_creative_spec: Optional[Dict[str, Any]] = None,
     call_to_action_type: Optional[str] = None,
     lead_gen_form_id: Optional[str] = None,
-    instagram_actor_id: Optional[str] = None
+    instagram_actor_id: Optional[str] = None,
+    whatsapp_phone_number: Optional[str] = None,
+    client_question: Optional[str] = None,
+    url_tags: Optional[str] = None,
+    instagram_username: Optional[str] = None
 ) -> str:
     """
     Create a new ad creative using an uploaded image hash.
-    
+
     Args:
         account_id: Meta Ads account ID (format: act_XXXXXXXXX)
         image_hash: Hash of the uploaded image
@@ -778,11 +782,15 @@ async def create_ad_creative(
         description: Single description for simple ads (cannot be used with descriptions)
         descriptions: List of descriptions for dynamic creative testing (cannot be used with description)
         dynamic_creative_spec: Dynamic creative optimization settings
-        call_to_action_type: Call to action button type (e.g., 'LEARN_MORE', 'SIGN_UP', 'SHOP_NOW')
+        call_to_action_type: Call to action button type (e.g., 'LEARN_MORE', 'SIGN_UP', 'SHOP_NOW', 'WHATSAPP_MESSAGE')
         lead_gen_form_id: Lead generation form ID for lead generation campaigns. Required when using
                          lead generation CTAs like 'SIGN_UP', 'GET_OFFER', 'SUBSCRIBE', etc.
         instagram_actor_id: Optional Instagram account ID for Instagram placements
-    
+        whatsapp_phone_number: WhatsApp phone number without + (e.g., '77077707066') for WHATSAPP_MESSAGE CTA
+        client_question: Pre-filled message user sends to WhatsApp (for WHATSAPP_MESSAGE campaigns)
+        url_tags: UTM parameters to append to destination URL (e.g., 'utm_source=facebook&utm_medium=cpc')
+        instagram_username: Instagram username (without @) for auto-generating Instagram profile URL as link_url
+
     Returns:
         JSON response with created creative details
     """
@@ -799,7 +807,13 @@ async def create_ad_creative(
     # Ensure account_id has the 'act_' prefix
     if not account_id.startswith("act_"):
         account_id = f"act_{account_id}"
-    
+
+    # Auto-generate Instagram profile URL from username if provided
+    if instagram_username and not link_url:
+        # Remove @ if user included it
+        username = instagram_username.lstrip('@')
+        link_url = f"https://www.instagram.com/{username}/"
+
     # Enhanced page discovery: If no page ID is provided, use robust discovery methods
     if not page_id:
         try:
@@ -914,20 +928,48 @@ async def create_ad_creative(
         # Add call_to_action to link_data for simple creatives
         if call_to_action_type:
             cta_data = {"type": call_to_action_type}
-            
+
             # Add lead form ID to value object if provided (required for lead generation campaigns)
             if lead_gen_form_id:
                 cta_data["value"] = {"lead_gen_form_id": lead_gen_form_id}
-            
+            # Add link to value for website/traffic campaigns (SIGN_UP, SHOP_NOW, LEARN_MORE etc)
+            elif link_url and call_to_action_type not in ["WHATSAPP_MESSAGE"]:
+                cta_data["value"] = {"link": link_url}
+
             creative_data["object_story_spec"]["link_data"]["call_to_action"] = cta_data
+
+        # Add WhatsApp page_welcome_message for WHATSAPP_MESSAGE campaigns
+        if call_to_action_type == "WHATSAPP_MESSAGE" and client_question:
+            # Build page_welcome_message with VISUAL_EDITOR format (same as video creatives)
+            # Must be JSON-stringified when passed to API
+            page_welcome_message = json.dumps({
+                "type": "VISUAL_EDITOR",
+                "version": 2,
+                "landing_screen_type": "welcome_message",
+                "media_type": "text",
+                "text_format": {
+                    "customer_action_type": "autofill_message",
+                    "message": {
+                        "autofill_message": {"content": client_question},
+                        "text": "Здравствуйте! Чем можем помочь?"
+                    }
+                }
+            })
+            creative_data["object_story_spec"]["link_data"]["page_welcome_message"] = page_welcome_message
     
     # Add dynamic creative spec if provided
     if dynamic_creative_spec:
         creative_data["dynamic_creative_spec"] = dynamic_creative_spec
-    
+
+    # Add Instagram user ID to object_story_spec for Instagram placements
+    # Must be inside object_story_spec, not at creative level
     if instagram_actor_id:
-        creative_data["instagram_actor_id"] = instagram_actor_id
-    
+        creative_data["object_story_spec"]["instagram_user_id"] = instagram_actor_id
+
+    # Add UTM parameters if provided
+    if url_tags:
+        creative_data["url_tags"] = url_tags
+
     # Prepare the API endpoint for creating a creative
     endpoint = f"{account_id}/adcreatives"
     
@@ -951,10 +993,227 @@ async def create_ad_creative(
             }, indent=2)
         
         return json.dumps(data, indent=2)
-    
+
     except Exception as e:
         return json.dumps({
             "error": "Failed to create ad creative",
+            "details": str(e),
+            "creative_data_sent": creative_data
+        }, indent=2)
+
+
+@mcp_server.tool()
+@meta_api_tool
+async def create_video_creative(
+    account_id: str,
+    video_id: str,
+    page_id: str,
+    access_token: Optional[str] = None,
+    name: Optional[str] = None,
+    message: Optional[str] = None,
+    call_to_action_type: Optional[str] = None,
+    link_url: Optional[str] = None,
+    whatsapp_phone_number: Optional[str] = None,
+    client_question: Optional[str] = None,
+    lead_gen_form_id: Optional[str] = None,
+    instagram_actor_id: Optional[str] = None,
+    thumbnail_hash: Optional[str] = None,
+    thumbnail_url: Optional[str] = None,
+    url_tags: Optional[str] = None,
+    instagram_username: Optional[str] = None
+) -> str:
+    """
+    Create a video ad creative for WhatsApp, Instagram, Website, or Lead Form campaigns.
+
+    This function creates video creatives using object_story_spec with video_data structure.
+    It supports multiple campaign types based on call_to_action_type:
+
+    - WHATSAPP_MESSAGE: Click-to-WhatsApp campaigns (requires whatsapp_phone_number, client_question)
+    - LEARN_MORE: Instagram/Website traffic or Lead Form campaigns
+    - SIGN_UP: Website conversion campaigns
+
+    Args:
+        account_id: Meta Ads account ID (format: act_XXXXXXXXX)
+        video_id: ID of the uploaded video (from upload_video)
+        page_id: Facebook Page ID to be used for the ad
+        access_token: Meta API access token (optional - will use cached token if not provided)
+        name: Creative name (auto-generated if not provided)
+        message: Ad copy/text shown above the video
+        call_to_action_type: CTA button type. Common values:
+            - 'WHATSAPP_MESSAGE' for Click-to-WhatsApp
+            - 'LEARN_MORE' for traffic/lead gen campaigns
+            - 'SIGN_UP' for website conversions
+        link_url: Destination URL (for LEARN_MORE/SIGN_UP campaigns)
+        whatsapp_phone_number: WhatsApp number without + (e.g., '77077707066') for WHATSAPP_MESSAGE
+        client_question: Pre-filled message user sends to WhatsApp (for WHATSAPP_MESSAGE)
+        lead_gen_form_id: Lead form ID for lead generation campaigns
+        instagram_actor_id: Instagram account ID for Instagram placements
+        thumbnail_hash: Optional image hash for video thumbnail
+        thumbnail_url: Optional image URL for video thumbnail (auto-fetched from video if not provided)
+        url_tags: UTM parameters to append to destination URL (e.g., 'utm_source=facebook&utm_medium=cpc')
+        instagram_username: Instagram username (without @) for auto-generating Instagram profile URL as link_url
+
+    Returns:
+        JSON response with created creative ID and details
+
+    Example (WhatsApp):
+        create_video_creative(
+            account_id="act_123456789",
+            video_id="987654321",
+            page_id="123456789",
+            message="Напишите нам, чтобы узнать подробности",
+            call_to_action_type="WHATSAPP_MESSAGE",
+            whatsapp_phone_number="77077707066",
+            client_question="Здравствуйте! Хочу узнать об этом подробнее."
+        )
+
+    Example (Lead Form):
+        create_video_creative(
+            account_id="act_123456789",
+            video_id="987654321",
+            page_id="123456789",
+            message="Оставьте заявку",
+            call_to_action_type="LEARN_MORE",
+            lead_gen_form_id="123456789"
+        )
+    """
+    # Check required parameters
+    if not account_id:
+        return json.dumps({"error": "No account ID provided"}, indent=2)
+
+    if not video_id:
+        return json.dumps({"error": "No video_id provided"}, indent=2)
+
+    if not page_id:
+        return json.dumps({"error": "No page_id provided"}, indent=2)
+
+    if not name:
+        name = f"Video Creative {int(time.time())}"
+
+    # Ensure account_id has the 'act_' prefix
+    if not account_id.startswith("act_"):
+        account_id = f"act_{account_id}"
+
+    # Auto-generate Instagram profile URL from username if provided
+    if instagram_username and not link_url:
+        # Remove @ if user included it
+        username = instagram_username.lstrip('@')
+        link_url = f"https://www.instagram.com/{username}/"
+
+    # If no thumbnail provided, fetch from video
+    if not thumbnail_hash and not thumbnail_url:
+        try:
+            video_data_response = await make_api_request(
+                endpoint=video_id,
+                access_token=access_token,
+                params={"fields": "thumbnails"},
+                method="GET"
+            )
+            thumbnails = video_data_response.get("thumbnails", {}).get("data", [])
+            if thumbnails:
+                # Find preferred thumbnail or use first one
+                preferred = next((t for t in thumbnails if t.get("is_preferred")), thumbnails[0])
+                thumbnail_url = preferred.get("uri")
+        except Exception as e:
+            # Continue without thumbnail - will fail at API call
+            pass
+
+    # Build video_data structure
+    video_data: Dict[str, Any] = {
+        "video_id": video_id
+    }
+
+    if message:
+        video_data["message"] = message
+
+    # Add thumbnail - prefer hash over URL
+    if thumbnail_hash:
+        video_data["image_hash"] = thumbnail_hash
+    elif thumbnail_url:
+        video_data["image_url"] = thumbnail_url
+
+    # Build call_to_action based on type
+    if call_to_action_type:
+        cta: Dict[str, Any] = {"type": call_to_action_type}
+
+        if call_to_action_type == "WHATSAPP_MESSAGE":
+            # WhatsApp CTA with optional phone number
+            if whatsapp_phone_number:
+                cta["value"] = {"whatsapp_number": whatsapp_phone_number}
+
+            # Add page_welcome_message for WhatsApp autofill
+            if client_question:
+                page_welcome_message = {
+                    "type": "VISUAL_EDITOR",
+                    "version": 2,
+                    "landing_screen_type": "welcome_message",
+                    "media_type": "text",
+                    "text_format": {
+                        "customer_action_type": "autofill_message",
+                        "message": {
+                            "autofill_message": {"content": client_question},
+                            "text": "Здравствуйте! Чем можем помочь?"
+                        }
+                    }
+                }
+                video_data["page_welcome_message"] = json.dumps(page_welcome_message)
+
+        elif lead_gen_form_id:
+            # Lead generation CTA
+            cta["value"] = {"lead_gen_form_id": lead_gen_form_id}
+
+        elif link_url:
+            # Website traffic CTA
+            cta["value"] = {"link": link_url}
+
+        video_data["call_to_action"] = cta
+
+    # Build object_story_spec
+    object_story_spec: Dict[str, Any] = {
+        "page_id": page_id,
+        "video_data": video_data
+    }
+
+    if instagram_actor_id:
+        object_story_spec["instagram_user_id"] = instagram_actor_id
+
+    # Prepare creative data
+    creative_data = {
+        "name": name,
+        "object_story_spec": object_story_spec
+    }
+
+    # Add UTM parameters if provided
+    if url_tags:
+        creative_data["url_tags"] = url_tags
+
+    # Prepare the API endpoint
+    endpoint = f"{account_id}/adcreatives"
+
+    try:
+        # Make API request to create the creative
+        data = await make_api_request(endpoint, access_token, creative_data, method="POST")
+
+        # If successful, get more details about the created creative
+        if "id" in data:
+            creative_id = data["id"]
+            creative_endpoint = f"{creative_id}"
+            creative_params = {
+                "fields": "id,name,status,thumbnail_url,object_story_spec"
+            }
+
+            creative_details = await make_api_request(creative_endpoint, access_token, creative_params)
+            return json.dumps({
+                "success": True,
+                "creative_id": creative_id,
+                "details": creative_details
+            }, indent=2)
+
+        return json.dumps(data, indent=2)
+
+    except Exception as e:
+        return json.dumps({
+            "error": "Failed to create video creative",
             "details": str(e),
             "creative_data_sent": creative_data
         }, indent=2)

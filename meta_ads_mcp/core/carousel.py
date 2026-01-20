@@ -104,8 +104,36 @@ async def create_whatsapp_carousel(
     if whatsapp_phone:
         wa_link += whatsapp_phone.replace("+", "").replace(" ", "")
 
-    # Build child attachments
-    child_attachments = _build_carousel_child_attachments(cards, wa_link)
+    # Build page_welcome_message with VISUAL_EDITOR format for carousel
+    # Must be JSON-stringified when passed to API
+    page_welcome_message = json.dumps({
+        "type": "VISUAL_EDITOR",
+        "version": 2,
+        "landing_screen_type": "welcome_message",
+        "media_type": "text",
+        "text_format": {
+            "customer_action_type": "autofill_message",
+            "message": {
+                "autofill_message": {"content": client_question},
+                "text": "Здравствуйте! Чем можем помочь?"
+            }
+        }
+    })
+
+    # Build child attachments with CTA for each card
+    child_attachments = []
+    for card in cards:
+        attachment = {
+            "image_hash": card["image_hash"],
+            "name": card.get("text", "")[:50],  # Max 50 chars for name
+            "description": card.get("text", ""),
+            "link": wa_link,
+            "call_to_action": {
+                "type": "WHATSAPP_MESSAGE",
+                "value": {"app_destination": "WHATSAPP"}
+            }
+        }
+        child_attachments.append(attachment)
 
     # Build object_story_spec
     object_story_spec = {
@@ -113,14 +141,13 @@ async def create_whatsapp_carousel(
         "link_data": {
             "message": message,
             "link": wa_link,
+            "multi_share_optimized": True,
             "child_attachments": child_attachments,
             "call_to_action": {
                 "type": "WHATSAPP_MESSAGE",
-                "value": {
-                    "app_destination": "WHATSAPP"
-                }
+                "value": {"app_destination": "WHATSAPP"}
             },
-            "page_welcome_message": client_question
+            "page_welcome_message": page_welcome_message
         }
     }
 
@@ -330,7 +357,8 @@ async def create_website_carousel(
             "link": default_link,
             "child_attachments": child_attachments,
             "call_to_action": {
-                "type": call_to_action
+                "type": call_to_action,
+                "value": {"link": default_link}
             }
         }
     }
