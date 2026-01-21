@@ -1,10 +1,33 @@
 """Ad Set-related functionality for Meta Ads API."""
 
 import json
+from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, Any, List
 from .api import meta_api_tool, make_api_request
 from .accounts import get_ad_accounts
 from .server import mcp_server
+
+
+def get_next_midnight_almaty() -> str:
+    """
+    Get next midnight in Almaty timezone (UTC+5) in ISO 8601 format.
+    If current time is before midnight, returns today's midnight.
+    If current time is after midnight, returns tomorrow's midnight.
+    """
+    almaty_offset = timezone(timedelta(hours=5))
+    now_almaty = datetime.now(almaty_offset)
+
+    # Get today's midnight in Almaty
+    today_midnight = now_almaty.replace(hour=0, minute=0, second=0, microsecond=0)
+
+    # If we're past midnight today, use tomorrow's midnight
+    if now_almaty >= today_midnight:
+        next_midnight = today_midnight + timedelta(days=1)
+    else:
+        next_midnight = today_midnight
+
+    # Format as ISO 8601 with offset
+    return next_midnight.strftime("%Y-%m-%dT%H:%M:%S+05:00")
 
 
 @mcp_server.tool()
@@ -84,12 +107,12 @@ async def get_adset_details(adset_id: str, access_token: Optional[str] = None) -
 @mcp_server.tool()
 @meta_api_tool
 async def create_adset(
-    account_id: str, 
-    campaign_id: str, 
+    account_id: str,
+    campaign_id: str,
     name: str,
     optimization_goal: str,
     billing_event: str,
-    status: str = "PAUSED",
+    status: str = "ACTIVE",
     daily_budget: Optional[int] = None,
     lifetime_budget: Optional[int] = None,
     targeting: Optional[Dict[str, Any]] = None,
@@ -101,34 +124,47 @@ async def create_adset(
     promoted_object: Optional[Dict[str, Any]] = None,
     destination_type: Optional[str] = None,
     is_dynamic_creative: Optional[bool] = None,
+    validate_only: bool = False,
     access_token: Optional[str] = None
 ) -> str:
     """
     Create a new ad set in a Meta Ads account.
-    
+
     Args:
         account_id: Meta Ads account ID (format: act_XXXXXXXXX)
         campaign_id: Meta Ads campaign ID this ad set belongs to
         name: Ad set name
-        optimization_goal: Conversion optimization goal (e.g., 'LINK_CLICKS', 'REACH', 'CONVERSIONS', 'APP_INSTALLS')
+        optimization_goal: Conversion optimization goal. Values:
+                          - 'OFFSITE_CONVERSIONS': Site Leads (pixel-based) or WhatsApp Conversions
+                          - 'LEAD_GENERATION': Lead Forms (instant forms)
+                          - 'CONVERSATIONS': WhatsApp/Messenger chat
+                          - 'LINK_CLICKS': Instagram Traffic (with page_id) or Website Traffic
+                          - 'APP_INSTALLS': Mobile app campaigns
         billing_event: How you're charged (e.g., 'IMPRESSIONS', 'LINK_CLICKS')
-        status: Initial ad set status (default: PAUSED)
-        daily_budget: Daily budget in account currency (in cents) as a string
-        lifetime_budget: Lifetime budget in account currency (in cents) as a string
+        status: Initial ad set status (default: ACTIVE)
+        daily_budget: Daily budget in account currency (in cents)
+        lifetime_budget: Lifetime budget in account currency (in cents)
         targeting: Targeting specifications including age, location, interests, etc.
                   Use targeting_automation.advantage_audience=1 for automatic audience finding
         bid_amount: Bid amount in account currency (in cents)
-        bid_strategy: Bid strategy (e.g., 'LOWEST_COST', 'LOWEST_COST_WITH_BID_CAP')
+        bid_strategy: Bid strategy (e.g., 'LOWEST_COST_WITHOUT_CAP', 'LOWEST_COST_WITH_BID_CAP')
         start_time: Start time in ISO 8601 format (e.g., '2023-12-01T12:00:00-0800')
         end_time: End time in ISO 8601 format
         dsa_beneficiary: DSA beneficiary (person/organization benefiting from ads) for European compliance
-        promoted_object: Mobile app configuration for APP_INSTALLS campaigns. Required fields: application_id, object_store_url.
-                        Optional fields: custom_event_type, pixel_id, page_id.
-                        Example: {"application_id": "123456789012345", "object_store_url": "https://apps.apple.com/app/id123456789"}
-        destination_type: Where users are directed after clicking the ad (e.g., 'APP_STORE', 'DEEPLINK', 'APP_INSTALL', 'ON_AD').
-                          Required for mobile app campaigns and lead generation campaigns.
-                          Use 'ON_AD' for lead generation campaigns where user interaction happens within the ad.
-        is_dynamic_creative: Enable Dynamic Creative for this ad set (required when using dynamic creatives with asset_feed_spec/dynamic_creative_spec).
+        promoted_object: Configuration for campaigns with conversion tracking.
+                        For APP_INSTALLS: {"application_id": "...", "object_store_url": "..."}
+                        For OFFSITE_CONVERSIONS (Site Leads): {"pixel_id": "...", "custom_event_type": "LEAD"}
+                        For OFFSITE_CONVERSIONS (WhatsApp Conv): {"pixel_id": "...", "custom_event_type": "...", "page_id": "..."}
+                        For LINK_CLICKS (Instagram Traffic): {"page_id": "..."} (no link = Instagram profile)
+                        For LEAD_GENERATION: {"page_id": "..."}
+        destination_type: Where users are directed. Auto-set based on optimization_goal if not provided.
+                          - 'WEBSITE': Site Leads (OFFSITE_CONVERSIONS)
+                          - 'ON_AD': Lead Forms (LEAD_GENERATION)
+                          - 'WHATSAPP': WhatsApp campaigns (CONVERSATIONS or WhatsApp Conversions)
+                          - 'INSTAGRAM_PROFILE': Instagram traffic
+                          - 'APP_STORE', 'DEEPLINK': Mobile app campaigns
+        is_dynamic_creative: Enable Dynamic Creative for this ad set.
+        validate_only: If True, validate parameters and return preview without creating ad set (dry-run mode).
         access_token: Meta API access token (optional - will use cached token if not provided)
     """
     # Check required parameters
@@ -191,9 +227,41 @@ async def create_adset(
                 "provided_url": store_url
             }, indent=2)
     
+    # Validate parameters for OFFSITE_CONVERSIONS campaigns (Site Leads / WhatsApp Conversions)
+    if optimization_goal == "OFFSITE_CONVERSIONS":
+        if not promoted_object:
+            return json.dumps({
+                "error": "promoted_object is required for OFFSITE_CONVERSIONS optimization goal",
+                "details": "Site Leads campaigns must specify pixel_id for conversion tracking",
+                "required_fields": ["pixel_id", "custom_event_type"],
+                "example": {"pixel_id": "123456789", "custom_event_type": "LEAD"}
+            }, indent=2)
+
+        # Validate promoted_object structure
+        if not isinstance(promoted_object, dict):
+            return json.dumps({
+                "error": "promoted_object must be a dictionary",
+                "example": {"pixel_id": "123456789", "custom_event_type": "LEAD"}
+            }, indent=2)
+
+        # Validate pixel_id is present
+        if "pixel_id" not in promoted_object:
+            return json.dumps({
+                "error": "promoted_object missing required field: pixel_id",
+                "details": "pixel_id is the Meta Pixel ID for tracking conversions on your website"
+            }, indent=2)
+
+        # Validate custom_event_type is present
+        if "custom_event_type" not in promoted_object:
+            return json.dumps({
+                "error": "promoted_object missing required field: custom_event_type",
+                "details": "custom_event_type should be 'LEAD' for Site Leads campaigns",
+                "valid_values": ["LEAD", "CONTENT_VIEW", "COMPLETE_REGISTRATION", "PURCHASE", "ADD_TO_CART"]
+            }, indent=2)
+
     # Validate destination_type if provided
     if destination_type:
-        valid_destination_types = ["APP_STORE", "DEEPLINK", "APP_INSTALL", "ON_AD"]
+        valid_destination_types = ["APP_STORE", "DEEPLINK", "APP_INSTALL", "ON_AD", "WHATSAPP", "MESSENGER", "INSTAGRAM_DIRECT", "WEBSITE", "INSTAGRAM_PROFILE"]
         if destination_type not in valid_destination_types:
             return json.dumps({
                 "error": f"Invalid destination_type: {destination_type}",
@@ -208,52 +276,102 @@ async def create_adset(
             "geo_locations": {"countries": ["US"]},
             "targeting_automation": {"advantage_audience": 1}
         }
-    
+
+    # Auto-set destination_type for CONVERSATIONS optimization goal
+    if optimization_goal == "CONVERSATIONS" and not destination_type:
+        destination_type = "WHATSAPP"
+
+    # Auto-set destination_type for OFFSITE_CONVERSIONS optimization goal (Site Leads)
+    # Note: WhatsApp Conversions should explicitly set destination_type="WHATSAPP"
+    if optimization_goal == "OFFSITE_CONVERSIONS" and not destination_type:
+        destination_type = "WEBSITE"
+
+    # Auto-set destination_type for LINK_CLICKS with page_id but no link (Instagram Traffic)
+    # Condition: LINK_CLICKS + page_id in promoted_object + NO link in promoted_object
+    if optimization_goal == "LINK_CLICKS" and not destination_type:
+        if promoted_object and promoted_object.get("page_id") and not promoted_object.get("link"):
+            destination_type = "INSTAGRAM_PROFILE"
+
+    # Auto-set destination_type for LEAD_GENERATION (Lead Forms)
+    if optimization_goal == "LEAD_GENERATION" and not destination_type:
+        destination_type = "ON_AD"
+
+    # Default bid_strategy (same as campaignBuilder.ts)
+    if not bid_strategy:
+        bid_strategy = "LOWEST_COST_WITHOUT_CAP"
+
+    # Validate-only mode: return params without making API call
+    if validate_only:
+        return json.dumps({
+            "validation": "passed",
+            "mode": "dry_run",
+            "params_to_send": {
+                "endpoint": f"{account_id}/adsets",
+                "name": name,
+                "campaign_id": campaign_id,
+                "status": status,
+                "optimization_goal": optimization_goal,
+                "billing_event": billing_event,
+                "bid_strategy": bid_strategy,
+                "targeting": targeting,
+                "daily_budget": daily_budget,
+                "lifetime_budget": lifetime_budget,
+                "bid_amount": bid_amount,
+                "promoted_object": promoted_object,
+                "destination_type": destination_type,
+                "start_time": start_time,
+                "end_time": end_time,
+                "is_dynamic_creative": is_dynamic_creative,
+                "dsa_beneficiary": dsa_beneficiary
+            },
+            "message": "Validation passed. Set validate_only=False to create the ad set."
+        }, indent=2)
+
     endpoint = f"{account_id}/adsets"
-    
+
+    # Build params like campaignBuilder.ts - targeting as dict, not JSON string
     params = {
         "name": name,
         "campaign_id": campaign_id,
         "status": status,
         "optimization_goal": optimization_goal,
         "billing_event": billing_event,
-        "targeting": json.dumps(targeting)  # Properly format as JSON string
+        "bid_strategy": bid_strategy,
+        "targeting": targeting,  # Pass as dict, JSON serialization happens in api.py
     }
-    
-    # Convert budget values to strings if they aren't already
-    if daily_budget is not None:
-        params["daily_budget"] = str(daily_budget)
-    
-    if lifetime_budget is not None:
-        params["lifetime_budget"] = str(lifetime_budget)
-    
-    # Add other parameters if provided
-    if bid_amount is not None:
-        params["bid_amount"] = str(bid_amount)
-    
-    if bid_strategy:
-        params["bid_strategy"] = bid_strategy
-    
+
+    # Only add start_time if explicitly provided (like campaignBuilder.ts - no start_time = "now" mode)
     if start_time:
         params["start_time"] = start_time
-    
+
+    # Pass budget values as integers (like campaignBuilder.ts)
+    if daily_budget is not None:
+        params["daily_budget"] = int(daily_budget)
+
+    if lifetime_budget is not None:
+        params["lifetime_budget"] = int(lifetime_budget)
+
+    # Add other parameters if provided
+    if bid_amount is not None:
+        params["bid_amount"] = int(bid_amount)
+
     if end_time:
         params["end_time"] = end_time
-    
+
     # Add DSA beneficiary if provided
     if dsa_beneficiary:
         params["dsa_beneficiary"] = dsa_beneficiary
-    
+
     # Add mobile app parameters if provided
     if promoted_object:
-        params["promoted_object"] = json.dumps(promoted_object)
-    
+        params["promoted_object"] = promoted_object  # Pass as dict, JSON serialization in api.py
+
     if destination_type:
         params["destination_type"] = destination_type
-    
+
     # Enable Dynamic Creative if requested
     if is_dynamic_creative is not None:
-        params["is_dynamic_creative"] = "true" if bool(is_dynamic_creative) else "false"
+        params["is_dynamic_creative"] = bool(is_dynamic_creative)
     
     try:
         data = await make_api_request(endpoint, access_token, params, method="POST")
