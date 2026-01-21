@@ -10,8 +10,8 @@ from .server import mcp_server
 from .utils import logger
 
 # Constants
-CHUNK_SIZE = 4 * 1024 * 1024  # 4 MB chunks
-SIMPLE_UPLOAD_THRESHOLD = 50 * 1024 * 1024  # 50 MB - use chunked above this
+CHUNK_SIZE = 8 * 1024 * 1024  # 8 MB chunks (larger = fewer requests)
+SIMPLE_UPLOAD_THRESHOLD = 100 * 1024 * 1024  # 100 MB - use simple upload for most files
 RETRY_ATTEMPTS = 5
 INITIAL_DELAY = 1.0
 START_TIMEOUT = 120.0  # 2 minutes for session init
@@ -56,7 +56,7 @@ async def _upload_video_simple(
                 data=data,
                 files=files,
                 headers=headers,
-                timeout=300.0  # 5 minutes for upload
+                timeout=600.0  # 10 minutes for upload
             )
             response.raise_for_status()
             return response.json()

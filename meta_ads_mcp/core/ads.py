@@ -93,20 +93,20 @@ async def create_ad(
     name: str,
     adset_id: str,
     creative_id: str,
-    status: str = "PAUSED",
+    status: str = "ACTIVE",
     bid_amount: Optional[int] = None,
     tracking_specs: Optional[List[Dict[str, Any]]] = None,
     access_token: Optional[str] = None
 ) -> str:
     """
     Create a new ad with an existing creative.
-    
+
     Args:
         account_id: Meta Ads account ID (format: act_XXXXXXXXX)
         name: Ad name
         adset_id: Ad set ID where this ad will be placed
         creative_id: ID of an existing creative to use
-        status: Initial ad status (default: PAUSED)
+        status: Initial ad status (default: ACTIVE)
         bid_amount: Optional bid amount in account currency (in cents)
         tracking_specs: Optional tracking specifications (e.g., for pixel events).
                       Example: [{"action.type":"offsite_conversion","fb_pixel":["YOUR_PIXEL_ID"]}]
@@ -569,50 +569,84 @@ async def upload_ad_image(
     access_token: Optional[str] = None,
     file: Optional[str] = None,
     image_url: Optional[str] = None,
+    file_path: Optional[str] = None,
     name: Optional[str] = None
 ) -> str:
     """
     Upload an image to use in Meta Ads creatives.
-    
+
     Args:
         account_id: Meta Ads account ID (format: act_XXXXXXXXX)
         access_token: Meta API access token (optional - will use cached token if not provided)
         file: Data URL or raw base64 string of the image (e.g., "data:image/png;base64,iVBORw0KG...")
         image_url: Direct URL to an image to fetch and upload
+        file_path: Local file path to an image (e.g., "/path/to/image.png")
         name: Optional name for the image (default: filename)
-    
+
     Returns:
         JSON response with image details including hash for creative creation
     """
+    import base64
+    import httpx
+    import tempfile
+    import uuid
+    from pathlib import Path
+
     # Check required parameters
     if not account_id:
         return json.dumps({"error": "No account ID provided"}, indent=2)
-    
-    # Ensure we have image data
-    if not file and not image_url:
-        return json.dumps({"error": "Provide either 'file' (data URL or base64) or 'image_url'"}, indent=2)
-    
+
+    # Ensure we have image data from one of the sources
+    if not file and not image_url and not file_path:
+        return json.dumps({"error": "Provide either 'file' (data URL or base64), 'image_url', or 'file_path'"}, indent=2)
+
     # Ensure account_id has the 'act_' prefix for API compatibility
     if not account_id.startswith("act_"):
         account_id = f"act_{account_id}"
-    
-    try:
-        # Determine encoded_image (base64 string without data URL prefix) and a sensible name
-        encoded_image: str = ""
-        inferred_name: str = name or ""
 
-        if file:
+    try:
+        # Get image bytes from the provided source
+        image_bytes: bytes = b""
+        inferred_name: str = name or ""
+        content_type: str = "image/jpeg"
+
+        if file_path:
+            # Read from local file path
+            path = Path(file_path)
+            if not path.exists():
+                return json.dumps({
+                    "error": f"File not found: {file_path}",
+                    "suggestion": "Check that the file path is correct and the file exists"
+                }, indent=2)
+
+            image_bytes = path.read_bytes()
+            if not inferred_name:
+                inferred_name = path.name
+
+            # Determine content type from extension
+            ext = path.suffix.lower()
+            content_type_map = {
+                ".png": "image/png",
+                ".jpg": "image/jpeg",
+                ".jpeg": "image/jpeg",
+                ".webp": "image/webp",
+                ".gif": "image/gif",
+                ".bmp": "image/bmp",
+            }
+            content_type = content_type_map.get(ext, "image/jpeg")
+
+        elif file:
             # Support data URL (e.g., data:image/png;base64,...) and raw base64
             data_url_prefix = "data:"
             base64_marker = "base64,"
             if file.startswith(data_url_prefix) and base64_marker in file:
                 header, base64_payload = file.split(base64_marker, 1)
-                encoded_image = base64_payload.strip()
+                image_bytes = base64.b64decode(base64_payload.strip())
 
-                # Infer file extension from MIME type if name not provided
+                # Infer content type and name from MIME type
+                mime_type = header[len(data_url_prefix):].split(";")[0].strip()
+                content_type = mime_type
                 if not inferred_name:
-                    # Example header: data:image/png;...
-                    mime_type = header[len(data_url_prefix):].split(";")[0].strip()
                     extension_map = {
                         "image/png": ".png",
                         "image/jpeg": ".jpg",
@@ -620,46 +654,33 @@ async def upload_ad_image(
                         "image/webp": ".webp",
                         "image/gif": ".gif",
                         "image/bmp": ".bmp",
-                        "image/tiff": ".tiff",
                     }
                     ext = extension_map.get(mime_type, ".png")
                     inferred_name = f"upload{ext}"
             else:
                 # Assume it's already raw base64
-                encoded_image = file.strip()
+                image_bytes = base64.b64decode(file.strip())
                 if not inferred_name:
                     inferred_name = "upload.png"
-        else:
+                content_type = "image/png"
+
+        elif image_url:
             # Download image from URL
             try:
                 image_bytes = await try_multiple_download_methods(image_url)
             except Exception as download_error:
                 return json.dumps({
-                    "error": "We couldn’t download the image from the link provided.",
+                    "error": "We couldn't download the image from the link provided.",
                     "reason": "The server returned an error while trying to fetch the image.",
                     "image_url": image_url,
                     "details": str(download_error),
-                    "suggestions": [
-                        "Make sure the link is publicly reachable (no login, VPN, or IP restrictions).",
-                        "If the image is hosted on a private app or server, move it to a public URL or a CDN and try again.",
-                        "Verify the URL is correct and serves the actual image file."
-                    ]
                 }, indent=2)
 
             if not image_bytes:
                 return json.dumps({
-                    "error": "We couldn’t access the image at the link you provided.",
-                    "reason": "The image link doesn’t appear to be publicly accessible or didn’t return any data.",
+                    "error": "We couldn't access the image at the link you provided.",
                     "image_url": image_url,
-                    "suggestions": [
-                        "Double‑check that the link is public and does not require login, VPN, or IP allow‑listing.",
-                        "If the image is stored in a private app (for example, a self‑hosted gallery), upload it to a public URL or a CDN and try again.",
-                        "Confirm the URL is correct and points directly to an image file (e.g., .jpg, .png)."
-                    ]
                 }, indent=2)
-
-            import base64  # Local import
-            encoded_image = base64.b64encode(image_bytes).decode("utf-8")
 
             # Infer name from URL if not provided
             if not inferred_name:
@@ -673,18 +694,51 @@ async def upload_ad_image(
         # Final name resolution
         final_name = name or inferred_name or "upload.png"
 
-        # Prepare the API endpoint for uploading images
-        endpoint = f"{account_id}/adimages"
+        # Validate we got image data
+        if not image_bytes or len(image_bytes) < 100:
+            return json.dumps({
+                "error": "Failed to read image data",
+                "details": f"Image bytes length: {len(image_bytes) if image_bytes else 0}"
+            }, indent=2)
 
-        # Prepare POST parameters expected by Meta API
-        params = {
-            "bytes": encoded_image,
-            "name": final_name,
-        }
+        print(f"Uploading image to Facebook Ad Account {account_id} (size: {len(image_bytes)} bytes)")
 
-        # Make API request to upload the image
-        print(f"Uploading image to Facebook Ad Account {account_id}")
-        data = await make_api_request(endpoint, access_token, params, method="POST")
+        # Use multipart/form-data upload (same as agent-service implementation)
+        # This is the correct way to upload images to Facebook Ads API
+        url = f"https://graph.facebook.com/v22.0/{account_id}/adimages"
+
+        # Save to temp file for multipart upload (like agent-service does)
+        tmp_path = os.path.join(tempfile.gettempdir(), f"fb_image_{uuid.uuid4().hex}.jpg")
+        try:
+            with open(tmp_path, "wb") as f:
+                f.write(image_bytes)
+
+            async with httpx.AsyncClient(timeout=120.0) as client:
+                # Use multipart form data with 'filename' field (same as n8n/agent-service)
+                with open(tmp_path, "rb") as f:
+                    files = {"filename": (final_name, f, content_type)}
+                    headers = {"Authorization": f"Bearer {access_token}"}
+
+                    response = await client.post(url, files=files, headers=headers)
+
+                    if response.status_code != 200:
+                        error_data = response.json() if response.headers.get("content-type", "").startswith("application/json") else {"text": response.text}
+                        return json.dumps({
+                            "error": "Failed to upload image",
+                            "status_code": response.status_code,
+                            "details": error_data,
+                            "account_id": account_id,
+                            "file_size": len(image_bytes)
+                        }, indent=2)
+
+                    data = response.json()
+        finally:
+            # Clean up temp file
+            if os.path.exists(tmp_path):
+                try:
+                    os.unlink(tmp_path)
+                except:
+                    pass
 
         # Normalize/structure the response for callers (e.g., to easily grab image_hash)
         # Typical Graph API response shape:

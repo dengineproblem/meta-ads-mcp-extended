@@ -13,6 +13,8 @@ wheels/
 
 # Development environment files
 .python-version
+.env
+.env.*
 poetry.lock
 uv.lock
 .uv.toml

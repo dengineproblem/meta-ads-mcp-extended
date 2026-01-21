@@ -28,6 +28,8 @@ dependencies = [
     "python-dateutil>=2.8.2",
     "pytest>=8.4.1",
     "pytest-asyncio>=1.0.0",
+    "google-generativeai>=0.8.6",
+    "google-genai>=1.59.0",
 ]
 
 [project.urls]
