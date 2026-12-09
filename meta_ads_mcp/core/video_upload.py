@@ -289,6 +289,18 @@ async def upload_video(
             title="My Product Ad"
         )
     """
+    # Решение владельца 09.12.2026: видео в Facebook — только через кабинет. Прямая загрузка оставляла
+    # в «Креативах» запись без файла (расшифровка и показ падали, когда FB не отдаёт ссылку).
+    return json.dumps({
+        "error": "DIRECT_VIDEO_UPLOAD_CLOSED",
+        "message": (
+            "Видео в Facebook грузится только через кабинет: сначала запись клиента со своим файлом и обложкой, "
+            "затем Facebook от неё. Запусти из монорепо: python3 scripts/publish_video_to_cabinet.py "
+            "--file <mp4> --user-account-id <user_accounts.id> --business-direction-id <uuid> --title \"...\" "
+            "[--direction-id <uuid>] [--account-id <ad_accounts.id>] — он напечатает fb_video_id для объявления."
+        ),
+    }, ensure_ascii=False, indent=2)
+
     if not account_id:
         return json.dumps({"error": "No account ID specified"}, indent=2)
 
